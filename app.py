@@ -1,12 +1,19 @@
 from datetime import datetime
 import json
+import os
 from pathlib import Path
+import sqlite3
 from flask import Flask, jsonify, render_template, request
 
-app = Flask(__name__)
+try:
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+except ImportError:
+    psycopg2 = None
 
-# 取得專案根目錄，確保無論從哪裡執行都能正確找到 data/ 與 templates/
+app = Flask(__name__)
 BASE_DIR = Path(__file__).resolve().parent
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
 DAILY_TIPS = [
     {
@@ -37,8 +44,78 @@ DAILY_TIPS = [
 ]
 
 
+def is_postgres() -> bool:
+    return bool(DATABASE_URL and psycopg2 is not None)
+
+
+def get_db_connection():
+    """取得資料庫連線：雲端有 DATABASE_URL 用 PostgreSQL，本機沒設定則用 SQLite"""
+    if is_postgres():
+        db_url = DATABASE_URL
+        if db_url.startswith("postgres://"):
+            db_url = db_url.replace("postgres://", "postgresql://", 1)
+        return psycopg2.connect(db_url, cursor_factory=RealDictCursor)
+    conn = sqlite3.connect(BASE_DIR / "eco_food.db")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    """初始化三餐紀錄表與減碳狀態表"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    if is_postgres():
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS meal_logs (
+                id SERIAL PRIMARY KEY,
+                record_time TEXT NOT NULL,
+                meal_type TEXT NOT NULL,
+                details_json TEXT NOT NULL,
+                total_co2e DOUBLE PRECISION NOT NULL
+            );
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS user_stats (
+                id INTEGER PRIMARY KEY,
+                eco_points INTEGER NOT NULL DEFAULT 0,
+                rescue_count INTEGER NOT NULL DEFAULT 0
+            );
+        """)
+        cur.execute("""
+            INSERT INTO user_stats (id, eco_points, rescue_count)
+            VALUES (1, 0, 0)
+            ON CONFLICT (id) DO NOTHING;
+        """)
+    else:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS meal_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                record_time TEXT NOT NULL,
+                meal_type TEXT NOT NULL,
+                details_json TEXT NOT NULL,
+                total_co2e REAL NOT NULL
+            );
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS user_stats (
+                id INTEGER PRIMARY KEY,
+                eco_points INTEGER NOT NULL DEFAULT 0,
+                rescue_count INTEGER NOT NULL DEFAULT 0
+            );
+        """)
+        cur.execute("""
+            INSERT OR IGNORE INTO user_stats (id, eco_points, rescue_count)
+            VALUES (1, 0, 0);
+        """)
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
+init_db()
+
+
 def load_json(filename: str):
-    """讀取 data/ 資料夾下的 JSON 檔案"""
     file_path = BASE_DIR / "data" / filename
     with file_path.open("r", encoding="utf-8") as f:
         return json.load(f)
@@ -46,51 +123,91 @@ def load_json(filename: str):
 
 @app.route("/")
 def index():
-    """回傳前端主頁（templates/index.html）"""
     return render_template("index.html")
 
 
 @app.route("/api/foods", methods=["GET"])
 def get_foods():
-    """取得所有食材碳排係數清單"""
-    foods = load_json("foods.json")
-    return jsonify({"foods": foods})
+    return jsonify({"foods": load_json("foods.json")})
 
 
 @app.route("/api/spots", methods=["GET"])
 def get_spots():
-    """取得備援惜食據點清單，支援 ?type= 篩選"""
     spot_type = request.args.get("type", "").strip()
     spots = load_json("spots.json")
-
     if spot_type and spot_type != "全部":
         spots = [s for s in spots if s.get("type") == spot_type]
-
     return jsonify({"spots": spots})
 
 
 @app.route("/api/daily-tip", methods=["GET"])
 def get_daily_tip():
-    """取得今日建議（依日期自動對應，支援 ?index= 切換）"""
     raw_index = request.args.get("index")
     if raw_index is not None and raw_index.isdigit():
         idx = int(raw_index) % len(DAILY_TIPS)
     else:
         day_of_year = datetime.now().timetuple().tm_yday
         idx = day_of_year % len(DAILY_TIPS)
+    return jsonify({"index": idx, "total": len(DAILY_TIPS), "tip": DAILY_TIPS[idx]})
+
+
+@app.route("/api/state", methods=["GET"])
+def get_shared_state():
+    """從資料庫讀取減碳值、打卡次數與歷史三餐紀錄"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    cur.execute("SELECT eco_points, rescue_count FROM user_stats WHERE id = 1")
+    stats = cur.fetchone() or {"eco_points": 0, "rescue_count": 0}
+
+    cur.execute("SELECT id, record_time, meal_type, details_json, total_co2e FROM meal_logs ORDER BY id DESC")
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    logs = []
+    for r in rows:
+        logs.append({
+            "id": r["id"],
+            "datetime": r["record_time"],
+            "mealType": r["meal_type"],
+            "details": json.loads(r["details_json"]),
+            "total_co2e": float(r["total_co2e"])
+        })
 
     return jsonify({
-        "index": idx,
-        "total": len(DAILY_TIPS),
-        "tip": DAILY_TIPS[idx]
+        "ecoPoints": int(stats["eco_points"]),
+        "rescueCount": int(stats["rescue_count"]),
+        "mealLogs": logs,
+        "dbMode": "PostgreSQL" if is_postgres() else "SQLite"
     })
+
+
+@app.route("/api/rescue", methods=["POST"])
+def add_rescue_checkin():
+    """惜食打卡並更新資料庫"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE user_stats
+        SET eco_points = eco_points + 25, rescue_count = rescue_count + 1
+        WHERE id = 1
+    """)
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/calculate", methods=["POST"])
 def calculate_carbon():
-    """接收前端勾選的食材與克數，計算總碳排與提供替代建議"""
+    """計算碳排並寫入資料庫"""
     payload = request.get_json(silent=True) or {}
     items = payload.get("items", [])
+    meal_type = str(payload.get("mealType", "午餐")).strip() or "午餐"
+    record_time = str(payload.get("datetime", "")).strip()
+    if not record_time:
+        record_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     foods = load_json("foods.json")
     foods_map = {f["id"]: f for f in foods}
@@ -126,11 +243,49 @@ def calculate_carbon():
                 f"{food['name']}碳排較高，建議可改為「{food['alt']}」。"
             )
 
+    if details:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        placeholder = "%s" if is_postgres() else "?"
+        cur.execute(
+            f"INSERT INTO meal_logs (record_time, meal_type, details_json, total_co2e) VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder})",
+            (record_time, meal_type, json.dumps(details, ensure_ascii=False), total_co2e)
+        )
+        cur.execute("UPDATE user_stats SET eco_points = eco_points + 10 WHERE id = 1")
+        conn.commit()
+        cur.close()
+        conn.close()
+
     return jsonify({
         "total_co2e": total_co2e,
         "details": details,
         "suggestions": suggestions,
     })
+
+
+@app.route("/api/logs/<int:log_id>", methods=["DELETE"])
+def delete_meal_log(log_id: int):
+    """刪除單筆三餐紀錄"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    placeholder = "%s" if is_postgres() else "?"
+    cur.execute(f"DELETE FROM meal_logs WHERE id = {placeholder}", (log_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/logs", methods=["DELETE"])
+def clear_all_logs():
+    """清空所有三餐紀錄"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM meal_logs")
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":

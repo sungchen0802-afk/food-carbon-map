@@ -89,7 +89,6 @@
     .col-6 { grid-column: span 6; }
     .col-12 { grid-column: span 12; }
 
-    /* 平板與小螢幕（<= 1024px）：改為單欄上下堆疊 */
     @media (max-width: 1024px) {
       .col-7, .col-5, .col-6 {
         grid-column: span 12;
@@ -363,7 +362,6 @@
       white-space: nowrap;
     }
 
-    /* 手機版（<= 640px）：進一步最佳化按鈕、表單與樹苗區塊 */
     @media (max-width: 640px) {
       header {
         padding: 14px 16px;
@@ -546,7 +544,6 @@
   </main>
 
   <script>
-    const STORAGE_KEY = "eco_food_map_state_v4";
     const CATEGORIES = ["肉類", "主食", "蔬果", "乳製品", "豆蛋類"];
     const CAMPUS_CENTER = [24.2255, 120.5765];
 
@@ -576,27 +573,20 @@
       return dtLocalStr.replace("T", " ");
     }
 
-    function loadState() {
+    async function syncStateFromDB() {
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          state = { ...state, ...JSON.parse(saved) };
-          if (!Array.isArray(state.mealLogs)) state.mealLogs = [];
-        }
+        const res = await fetch("/api/state");
+        const data = await res.json();
+        state.ecoPoints = data.ecoPoints || 0;
+        state.rescueCount = data.rescueCount || 0;
+        state.mealLogs = Array.isArray(data.mealLogs) ? data.mealLogs : [];
+        updateSproutUI();
+        renderMealLogs();
       } catch (e) {
-        console.warn("無法讀取 localStorage:", e);
+        console.warn("無法讀取資料庫狀態:", e);
       }
     }
 
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (e) {
-        console.warn("無法寫入 localStorage:", e);
-      }
-    }
-
-    // --- 每日建議載入與切換 ---
     async function loadDailyTip(targetIndex = null) {
       const query = targetIndex !== null ? `?index=${targetIndex}` : "";
       const res = await fetch(`/api/daily-tip${query}`);
@@ -610,7 +600,6 @@
       }
     }
 
-    // --- 小樹苗與進度條更新 ---
     function updateSproutUI() {
       const pts = Math.max(0, state.ecoPoints);
       const pct = Math.min(100, pts);
@@ -650,14 +639,6 @@
       document.getElementById("foliage").innerHTML = foliageHtml;
     }
 
-    function addEcoPoints(amount, isRescue = false) {
-      state.ecoPoints += amount;
-      if (isRescue) state.rescueCount += 1;
-      saveState();
-      updateSproutUI();
-    }
-
-    // --- 渲染歷史三餐紀錄表 ---
     function renderMealLogs() {
       const tbody = document.getElementById("mealLogsBody");
       const totalEl = document.getElementById("historyTotalCo2e");
@@ -672,7 +653,7 @@
       }
 
       tbody.innerHTML = "";
-      state.mealLogs.forEach((log, idx) => {
+      state.mealLogs.forEach((log) => {
         const itemsText = log.details.map((d) => `${d.name} ${d.grams}g`).join("、");
         const tr = document.createElement("tr");
         tr.innerHTML = `
@@ -680,18 +661,16 @@
           <td><span class="badge" style="margin:0;">${log.mealType}</span></td>
           <td>${itemsText}</td>
           <td><strong>${Number(log.total_co2e).toFixed(3)}</strong></td>
-          <td><button class="btn-danger-sm" data-idx="${idx}">刪除</button></td>
+          <td><button class="btn-danger-sm">刪除</button></td>
         `;
-        tr.querySelector("button").addEventListener("click", () => {
-          state.mealLogs.splice(idx, 1);
-          saveState();
-          renderMealLogs();
+        tr.querySelector("button").addEventListener("click", async () => {
+          await fetch(`/api/logs/${log.id}`, { method: "DELETE" });
+          await syncStateFromDB();
         });
         tbody.appendChild(tr);
       });
     }
 
-    // --- Leaflet 地圖初始化（OpenStreetMap 預設 + CARTO 切換） ---
     function getSpotColor(type) {
       if (type === "i珍食") return "#ef6c00";
       if (type === "友善食光") return "#2e7d32";
@@ -728,16 +707,12 @@
       markersLayer = L.layerGroup().addTo(map);
 
       window.addEventListener("resize", () => {
-        if (map) {
-          map.invalidateSize();
-        }
+        if (map) map.invalidateSize();
       });
     }
 
-    // --- 抓取靜宜／沙鹿真實 7-11 與全家座標 ---
     async function fetchAndRenderSpots(type = "全部") {
       state.selectedType = type;
-      saveState();
 
       document.querySelectorAll(".btn-filter[data-type]").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.type === type);
@@ -851,7 +826,6 @@
       map.invalidateSize();
     }
 
-    // --- Chart.js 五類別雷達圖 ---
     function initRadarChart() {
       const ctx = document.getElementById("radarChart").getContext("2d");
       radarChart = new Chart(ctx, {
@@ -888,7 +862,6 @@
       radarChart.update();
     }
 
-    // --- 載入食材與分類篩選 ---
     async function loadFoods() {
       const res = await fetch("/api/foods");
       const data = await res.json();
@@ -923,7 +896,6 @@
       });
     }
 
-    // --- 計算碳排並儲存三餐日期時間紀錄 ---
     async function calculateAndSaveMeal() {
       const items = [];
       document.querySelectorAll(".food-check:checked").forEach((chk) => {
@@ -940,10 +912,19 @@
         return;
       }
 
+      const mealType = document.getElementById("mealType").value;
+      const dtInput = document.getElementById("mealDateTime").value;
+      const nowSec = String(new Date().getSeconds()).padStart(2, "0");
+      const formattedDateTime = `${formatDisplayDateTime(dtInput)}:${nowSec}`;
+
       const res = await fetch("/api/calculate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items })
+        body: JSON.stringify({
+          items,
+          mealType,
+          datetime: formattedDateTime
+        })
       });
       const result = await res.json();
 
@@ -964,21 +945,7 @@
       }
 
       updateRadarChart(result.details || []);
-
-      const mealType = document.getElementById("mealType").value;
-      const dtInput = document.getElementById("mealDateTime").value;
-      const nowSec = String(new Date().getSeconds()).padStart(2, "0");
-      const formattedDateTime = `${formatDisplayDateTime(dtInput)}:${nowSec}`;
-
-      state.mealLogs.unshift({
-        datetime: formattedDateTime,
-        mealType,
-        details: result.details || [],
-        total_co2e: result.total_co2e || 0
-      });
-
-      addEcoPoints(10, false);
-      renderMealLogs();
+      await syncStateFromDB();
       document.getElementById("mealDateTime").value = getCurrentLocalDateTimeInput();
     }
 
@@ -991,15 +958,11 @@
       updateRadarChart([]);
     }
 
-    // --- 事件綁定與啟動 ---
     document.addEventListener("DOMContentLoaded", async () => {
-      loadState();
       document.getElementById("mealDateTime").value = getCurrentLocalDateTimeInput();
 
       initMap();
       initRadarChart();
-      updateSproutUI();
-      renderMealLogs();
 
       document.getElementById("btnNextTip").addEventListener("click", () => {
         const nextIdx = currentTipIndex === null ? 0 : currentTipIndex + 1;
@@ -1020,17 +983,22 @@
 
       document.getElementById("btnCalc").addEventListener("click", calculateAndSaveMeal);
       document.getElementById("btnReset").addEventListener("click", resetFoods);
-      document.getElementById("btnRescue").addEventListener("click", () => addEcoPoints(25, true));
-      document.getElementById("btnClearLogs").addEventListener("click", () => {
-        state.mealLogs = [];
-        saveState();
-        renderMealLogs();
+
+      document.getElementById("btnRescue").addEventListener("click", async () => {
+        await fetch("/api/rescue", { method: "POST" });
+        await syncStateFromDB();
+      });
+
+      document.getElementById("btnClearLogs").addEventListener("click", async () => {
+        await fetch("/api/logs", { method: "DELETE" });
+        await syncStateFromDB();
       });
 
       await Promise.all([
+        syncStateFromDB(),
         loadDailyTip(),
         loadFoods(),
-        fetchAndRenderSpots(state.selectedType || "全部")
+        fetchAndRenderSpots("全部")
       ]);
     });
   </script>
