@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>食物碳足跡與剩食地圖｜減碳追蹤小組</title>
+
+  <!-- Leaflet 1.9.4 CSS & JS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg: #f4f7f2;
+      --card: #ffffff;
+      --primary: #2e7d32;
+      --primary-light: #e8f5e9;
+      --accent: #ef6c00;
+      --text: #1f2933;
+      --muted: #52606d;
+      --border: #dce5dc;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    header {
+      background: linear-gradient(135deg, #1b5e20, #388e3c);
+      color: #fff;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: clamp(1.15rem, 2.2vw, 1.45rem);
+    }
+
+    header p {
+      margin: 4px 0 0;
+      font-size: clamp(0.8rem, 1.5vw, 0.92rem);
+      opacity: 0.92;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 16px auto;
+      padding: 0 14px 32px;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+      min-width: 0;
+    }
+
+    .col-7 { grid-column: span 7; }
+    .col-5 { grid-column: span 5; }
+    .col-6 { grid-column: span 6; }
+    .col-12 { grid-column: span 12; }
+
+    /* 平板與小螢幕（<= 1024px）：改為單欄上下堆疊 */
+    @media (max-width: 1024px) {
+      .col-7, .col-5, .col-6 {
+        grid-column: span 12;
+      }
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1rem, 1.8vw, 1.15rem);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition: 0.15s ease;
+      font-family: inherit;
+      min-height: 36px;
+    }
+
+    .btn-filter, .btn-cat, .btn-sub {
+      background: var(--primary-light);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .btn-filter.active, .btn-filter:hover,
+    .btn-cat.active, .btn-cat:hover,
+    .btn-sub:hover {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .btn-primary:hover { background: #1b5e20; }
+
+    .btn-accent {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .btn-accent:hover { background: #d85d00; }
+
+    .btn-danger-sm {
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      min-height: 30px;
+    }
+
+    .btn-danger-sm:hover { background: #fecaca; }
+
+    .daily-tip-banner {
+      background: linear-gradient(90deg, #f1f8e9, #fff8e1);
+      border: 1px solid #c8e6c9;
+      border-left: 5px solid var(--primary);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .daily-tip-content {
+      flex: 1 1 320px;
+      min-width: 0;
+    }
+
+    .daily-tip-title {
+      font-weight: 700;
+      color: #1b5e20;
+      font-size: 1rem;
+      margin-bottom: 4px;
+    }
+
+    .daily-tip-detail {
+      font-size: 0.9rem;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .daily-tip-action {
+      font-size: 0.84rem;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    #map {
+      height: clamp(260px, 42vh, 380px);
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      z-index: 1;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
+    .spot-list {
+      margin-top: 10px;
+      max-height: 220px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+
+    .spot-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #fafcf9;
+      cursor: pointer;
+    }
+
+    .spot-item:hover { border-color: var(--primary); }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #fff3e0;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .meal-meta {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+      align-items: center;
+    }
+
+    select, input[type="datetime-local"], input[type="number"] {
+      padding: 7px 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      width: 100%;
+      min-height: 36px;
+    }
+
+    .food-scroll {
+      max-height: 260px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 10px;
+      background: #fcfdfc;
+    }
+
+    .food-row {
+      display: grid;
+      grid-template-columns: 1fr 78px auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px dashed #e5ece5;
+    }
+
+    .food-row:last-child { border-bottom: none; }
+    .food-row.hidden { display: none; }
+
+    .summary-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--primary-light);
+    }
+
+    .suggestion-list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      color: #1b5e20;
+      font-size: 0.88rem;
+    }
+
+    .tree-panel {
+      display: grid;
+      grid-template-columns: 140px 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 16px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #66bb6a, #2e7d32);
+      transition: width 0.35s ease;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: clamp(230px, 34vh, 290px);
+      width: 100%;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    table {
+      width: 100%;
+      min-width: 560px;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      background: #f8faf8;
+      color: var(--primary);
+      white-space: nowrap;
+    }
+
+    /* 手機版（<= 640px）：進一步最佳化按鈕、表單與樹苗區塊 */
+    @media (max-width: 640px) {
+      header {
+        padding: 14px 16px;
+      }
+
+      header #btnRescue {
+        width: 100%;
+        text-align: center;
+      }
+
+      .container {
+        padding: 0 10px 24px;
+        gap: 12px;
+        margin-top: 12px;
+      }
+
+      .card {
+        padding: 14px;
+        border-radius: 12px;
+      }
+
+      .meal-meta {
+        grid-template-columns: 1fr;
+      }
+
+      .food-row {
+        grid-template-columns: 1fr 72px 20px;
+        gap: 6px;
+      }
+
+      .tree-panel {
+        grid-template-columns: 1fr;
+        text-align: center;
+        justify-items: center;
+      }
+
+      .spot-list {
+        grid-template-columns: 1fr;
+      }
+
+      #btnNextTip {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>食物碳足跡與剩食地圖（靜宜大學＆沙鹿周邊版）</h1>
+      <p>減碳追蹤小組｜SDGs 2 消除飢餓 × SDGs 12 負責任的消費與生產</p>
+    </div>
+    <button class="btn-accent" id="btnRescue">＋ 完成今日惜食打卡（+25 減碳值）</button>
+  </header>
+
+  <main class="container">
+    <!-- 每日建議區塊 -->
+    <section class="card col-12" style="padding: 12px 16px;">
+      <div class="daily-tip-banner">
+        <div class="daily-tip-content">
+          <div class="daily-tip-title">每日建議：<span id="dailyTipTitle">載入中...</span></div>
+          <div class="daily-tip-detail" id="dailyTipDetail">正在為你準備今天的惜食與減碳小提醒。</div>
+          <div class="daily-tip-action" id="dailyTipAction"></div>
+        </div>
+        <button class="btn-sub" id="btnNextTip">換一則建議</button>
+      </div>
+    </section>
+
+    <!-- 模組一：靜宜校內與沙鹿超商惜食地圖 -->
+    <section class="card col-7">
+      <h2>1. 靜宜校內＆沙鹿周邊超商惜食地圖</h2>
+      <div class="toolbar">
+        <button class="btn-filter active" data-type="全部">全部據點</button>
+        <button class="btn-filter" data-type="i珍食">7-11 i珍食</button>
+        <button class="btn-filter" data-type="友善食光">全家友善食光</button>
+        <button class="btn-sub" id="btnCenterCampus">回到靜宜／沙鹿</button>
+      </div>
+      <div id="map"></div>
+      <div class="legend">
+        <span><i class="dot" style="background:#ef6c00;"></i>7-11 i珍食</span>
+        <span><i class="dot" style="background:#2e7d32;"></i>全家友善食光</span>
+      </div>
+      <div class="spot-list" id="spotList"></div>
+    </section>
+
+    <!-- 模組二：三餐食材碳排計算器 -->
+    <section class="card col-5">
+      <h2>2. 三餐食材碳排計算與紀錄</h2>
+
+      <div class="meal-meta">
+        <select id="mealType" aria-label="選擇餐別">
+          <option value="早餐">早餐</option>
+          <option value="午餐" selected>午餐</option>
+          <option value="晚餐">晚餐</option>
+          <option value="點心／宵夜">點心／宵夜</option>
+        </select>
+        <input type="datetime-local" id="mealDateTime" aria-label="用餐日期時間" />
+      </div>
+
+      <div class="toolbar" id="categoryTabs">
+        <button class="btn-cat active" data-cat="全部">全部</button>
+        <button class="btn-cat" data-cat="肉類">肉類</button>
+        <button class="btn-cat" data-cat="主食">主食</button>
+        <button class="btn-cat" data-cat="蔬果">蔬果</button>
+        <button class="btn-cat" data-cat="乳製品">乳製品</button>
+        <button class="btn-cat" data-cat="豆蛋類">豆蛋類</button>
+      </div>
+
+      <div class="food-scroll" id="foodList">載入食材中...</div>
+
+      <div class="toolbar" style="margin-top: 12px;">
+        <button class="btn-primary" id="btnCalc">計算並儲存本餐紀錄</button>
+        <button class="btn-filter" id="btnReset">清空勾選</button>
+      </div>
+
+      <div class="summary-box" id="calcSummary">
+        <div><strong>本次計算碳排：</strong><span id="totalCo2e">0.000</span> kg CO₂e</div>
+        <ul class="suggestion-list" id="suggestionList">
+          <li>選擇餐別、日期時間並勾選食材後，點擊「計算並儲存本餐紀錄」。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 模組三：五類別碳排雷達圖 -->
+    <section class="card col-6">
+      <h2>3. 食材類別碳排放雷達圖</h2>
+      <div class="chart-wrap">
+        <canvas id="radarChart"></canvas>
+      </div>
+    </section>
+
+    <!-- 模組四：小樹苗成長與拯救食物進度條 -->
+    <section class="card col-6">
+      <h2>4. 拯救食物進度條與小樹苗成長</h2>
+      <div class="tree-panel">
+        <svg id="sproutSvg" viewBox="0 0 140 140" width="132" height="132" aria-label="小樹苗成長圖示">
+          <ellipse cx="70" cy="124" rx="46" ry="10" fill="#d7ccc8" />
+          <path id="stem" d="M70 122 Q70 95 70 72" stroke="#5d4037" stroke-width="6" fill="none" stroke-linecap="round" />
+          <g id="foliage"></g>
+        </svg>
+
+        <div style="width: 100%;">
+          <div><strong>目前階段：</strong><span id="stageLabel">種子期</span>（累積減碳值：<span id="ecoPoints">0</span> / 100）</div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressBar"></div>
+          </div>
+          <div style="font-size: 0.9rem; color: var(--muted);">
+            已完成惜食打卡次數：<strong id="rescueCount">0</strong> 次｜累計三餐紀錄：<strong id="logCount">0</strong> 筆
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模組五：每日三餐碳足跡歷史紀錄 -->
+    <section class="card col-12">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 style="margin:0;">5. 每日三餐碳足跡紀錄表（含日期與時間）</h2>
+        <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+          <span><strong>歷史總累積碳排：</strong><span id="historyTotalCo2e">0.000</span> kg CO₂e</span>
+          <button class="btn-danger-sm" id="btnClearLogs">清空全部紀錄</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>紀錄日期與時間</th>
+              <th>餐別</th>
+              <th>食材明細與克數</th>
+              <th>本餐碳排 (kg CO₂e)</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="mealLogsBody">
+            <tr><td colspan="5" style="color:var(--muted);">尚無三餐紀錄，請於上方計算並儲存。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "eco_food_map_state_v4";
+    const CATEGORIES = ["肉類", "主食", "蔬果", "乳製品", "豆蛋類"];
+    const CAMPUS_CENTER = [24.2255, 120.5765];
+
+    let foodsData = [];
+    let map;
+    let markersLayer;
+    let radarChart;
+    let currentTipIndex = null;
+
+    let state = {
+      ecoPoints: 0,
+      rescueCount: 0,
+      selectedType: "全部",
+      mealLogs: []
+    };
+
+    function getCurrentLocalDateTimeInput() {
+      const now = new Date();
+      const offsetMs = now.getTimezoneOffset() * 60000;
+      return new Date(now.getTime() - offsetMs).toISOString().slice(0, 16);
+    }
+
+    function formatDisplayDateTime(dtLocalStr) {
+      if (!dtLocalStr) {
+        return new Date().toLocaleString("zh-TW", { hour12: false });
+      }
+      return dtLocalStr.replace("T", " ");
+    }
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          state = { ...state, ...JSON.parse(saved) };
+          if (!Array.isArray(state.mealLogs)) state.mealLogs = [];
+        }
+      } catch (e) {
+        console.warn("無法讀取 localStorage:", e);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn("無法寫入 localStorage:", e);
+      }
+    }
+
+    // --- 每日建議載入與切換 ---
+    async function loadDailyTip(targetIndex = null) {
+      const query = targetIndex !== null ? `?index=${targetIndex}` : "";
+      const res = await fetch(`/api/daily-tip${query}`);
+      const data = await res.json();
+      currentTipIndex = data.index;
+
+      if (data.tip) {
+        document.getElementById("dailyTipTitle").textContent = data.tip.title;
+        document.getElementById("dailyTipDetail").textContent = data.tip.detail;
+        document.getElementById("dailyTipAction").textContent = `行動提示：${data.tip.action}`;
+      }
+    }
+
+    // --- 小樹苗與進度條更新 ---
+    function updateSproutUI() {
+      const pts = Math.max(0, state.ecoPoints);
+      const pct = Math.min(100, pts);
+      document.getElementById("progressBar").style.width = `${pct}%`;
+      document.getElementById("ecoPoints").textContent = pts;
+      document.getElementById("rescueCount").textContent = state.rescueCount;
+      document.getElementById("logCount").textContent = state.mealLogs.length;
+
+      let stage = "種子期";
+      let foliageHtml = `<circle cx="70" cy="112" r="8" fill="#8d6e63" />`;
+
+      if (pts >= 75) {
+        stage = "繁茂小樹";
+        foliageHtml = `
+          <circle cx="70" cy="56" r="28" fill="#43a047" />
+          <circle cx="50" cy="66" r="20" fill="#66bb6a" />
+          <circle cx="90" cy="66" r="20" fill="#2e7d32" />
+          <circle cx="62" cy="48" r="5" fill="#fbc02d" />
+          <circle cx="80" cy="58" r="5" fill="#fbc02d" />
+        `;
+      } else if (pts >= 40) {
+        stage = "嫩芽成長中";
+        foliageHtml = `
+          <ellipse cx="54" cy="72" rx="18" ry="10" transform="rotate(-25 54 72)" fill="#66bb6a" />
+          <ellipse cx="86" cy="72" rx="18" ry="10" transform="rotate(25 86 72)" fill="#43a047" />
+          <circle cx="70" cy="58" r="14" fill="#81c784" />
+        `;
+      } else if (pts >= 15) {
+        stage = "破土發芽";
+        foliageHtml = `
+          <ellipse cx="58" cy="84" rx="14" ry="8" transform="rotate(-20 58 84)" fill="#81c784" />
+          <ellipse cx="82" cy="84" rx="14" ry="8" transform="rotate(20 82 84)" fill="#66bb6a" />
+        `;
+      }
+
+      document.getElementById("stageLabel").textContent = stage;
+      document.getElementById("foliage").innerHTML = foliageHtml;
+    }
+
+    function addEcoPoints(amount, isRescue = false) {
+      state.ecoPoints += amount;
+      if (isRescue) state.rescueCount += 1;
+      saveState();
+      updateSproutUI();
+    }
+
+    // --- 渲染歷史三餐紀錄表 ---
+    function renderMealLogs() {
+      const tbody = document.getElementById("mealLogsBody");
+      const totalEl = document.getElementById("historyTotalCo2e");
+
+      const sumAll = state.mealLogs.reduce((acc, log) => acc + Number(log.total_co2e || 0), 0);
+      totalEl.textContent = sumAll.toFixed(3);
+      document.getElementById("logCount").textContent = state.mealLogs.length;
+
+      if (state.mealLogs.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">尚無三餐紀錄，請於上方計算並儲存。</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = "";
+      state.mealLogs.forEach((log, idx) => {
+        const itemsText = log.details.map((d) => `${d.name} ${d.grams}g`).join("、");
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${log.datetime}</td>
+          <td><span class="badge" style="margin:0;">${log.mealType}</span></td>
+          <td>${itemsText}</td>
+          <td><strong>${Number(log.total_co2e).toFixed(3)}</strong></td>
+          <td><button class="btn-danger-sm" data-idx="${idx}">刪除</button></td>
+        `;
+        tr.querySelector("button").addEventListener("click", () => {
+          state.mealLogs.splice(idx, 1);
+          saveState();
+          renderMealLogs();
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    // --- Leaflet 地圖初始化（OpenStreetMap 預設 + CARTO 切換） ---
+    function getSpotColor(type) {
+      if (type === "i珍食") return "#ef6c00";
+      if (type === "友善食光") return "#2e7d32";
+      return "#1b5e20";
+    }
+
+    function initMap() {
+      map = L.map("map").setView(CAMPUS_CENTER, 15);
+
+      const osmStandard = L.tileLayer(
+        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors"
+        }
+      );
+
+      const cartoVoyager = L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=YOUR_CARTO_KEY",
+        {
+          subdomains: "abcd",
+          maxZoom: 20,
+          attribution: "&copy; OpenStreetMap contributors &copy; CARTO"
+        }
+      );
+
+      osmStandard.addTo(map);
+      L.control.layers(
+        { "OpenStreetMap 標準": osmStandard, "CARTO Voyager": cartoVoyager },
+        null,
+        { position: "topright" }
+      ).addTo(map);
+
+      markersLayer = L.layerGroup().addTo(map);
+
+      window.addEventListener("resize", () => {
+        if (map) {
+          map.invalidateSize();
+        }
+      });
+    }
+
+    // --- 抓取靜宜／沙鹿真實 7-11 與全家座標 ---
+    async function fetchAndRenderSpots(type = "全部") {
+      state.selectedType = type;
+      saveState();
+
+      document.querySelectorAll(".btn-filter[data-type]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.type === type);
+      });
+
+      markersLayer.clearLayers();
+      const spotListEl = document.getElementById("spotList");
+      spotListEl.innerHTML = `<p style="color: var(--muted);">正在載入靜宜／沙鹿真實 7-11 與全家座標...</p>`;
+
+      let allSpots = [];
+
+      const overpassQuery = `
+        [out:json][timeout:15];
+        (
+          node["shop"="convenience"](around:1800, 24.2255, 120.5765);
+          way["shop"="convenience"](around:1800, 24.2255, 120.5765);
+        );
+        out center;
+      `;
+
+      try {
+        const osmRes = await fetch("https://overpass-api.de/api/interpreter", {
+          method: "POST",
+          body: overpassQuery
+        });
+        const osmData = await osmRes.json();
+
+        (osmData.elements || []).forEach((el) => {
+          const tags = el.tags || {};
+          const name = tags.name || tags["name:zh"] || "";
+          const brand = tags.brand || tags["brand:zh"] || "";
+          const lat = el.lat || (el.center && el.center.lat);
+          const lng = el.lon || (el.center && el.center.lon);
+          if (!lat || !lng) return;
+
+          const fullLabel = `${brand} ${name}`;
+          if (fullLabel.includes("7-Eleven") || fullLabel.includes("7-ELEVEN") || fullLabel.includes("統一")) {
+            if (type === "全部" || type === "i珍食") {
+              allSpots.push({
+                name: name || "7-ELEVEN",
+                type: "i珍食",
+                lat,
+                lng,
+                discount_window: "10:00-17:00 / 20:00-03:00",
+                note: tags["addr:street"] ? `地址：${tags["addr:street"]}${tags["addr:housenumber"] || ""}` : "OpenStreetMap 真實超商座標"
+              });
+            }
+          } else if (fullLabel.includes("FamilyMart") || fullLabel.includes("全家")) {
+            if (type === "全部" || type === "友善食光") {
+              allSpots.push({
+                name: name || "全家便利商店",
+                type: "友善食光",
+                lat,
+                lng,
+                discount_window: "17:00-24:00",
+                note: tags["addr:street"] ? `地址：${tags["addr:street"]}${tags["addr:housenumber"] || ""}` : "OpenStreetMap 真實超商座標"
+              });
+            }
+          }
+        });
+      } catch (err) {
+        console.warn("Overpass API 讀取失敗:", err);
+      }
+
+      if (allSpots.length === 0) {
+        const localRes = await fetch(`/api/spots${type !== "全部" ? `?type=${encodeURIComponent(type)}` : ""}`);
+        const localData = await localRes.json();
+        allSpots = (localData.spots || []).filter((s) => s.type === "i珍食" || s.type === "友善食光");
+      }
+
+      spotListEl.innerHTML = "";
+      if (allSpots.length === 0) {
+        spotListEl.innerHTML = `<p style="color: var(--muted);">暫時無法取得超商座標，請稍後重新整理。</p>`;
+        return;
+      }
+
+      const bounds = [];
+      allSpots.forEach((spot) => {
+        const color = getSpotColor(spot.type);
+        const marker = L.circleMarker([spot.lat, spot.lng], {
+          radius: 9,
+          fillColor: color,
+          color: "#ffffff",
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.92
+        })
+          .bindPopup(`<strong>${spot.name}</strong><br/>類型：${spot.type}<br/>時段：${spot.discount_window}<br/>${spot.note || ""}`)
+          .addTo(markersLayer);
+
+        bounds.push([spot.lat, spot.lng]);
+
+        const card = document.createElement("div");
+        card.className = "spot-item";
+        card.innerHTML = `
+          <span class="badge" style="background:${color}18; color:${color};">${spot.type}</span>
+          <div><strong>${spot.name}</strong></div>
+          <div style="font-size:0.83rem; color:var(--muted);">時段：${spot.discount_window}</div>
+          <div style="font-size:0.83rem;">${spot.note || ""}</div>
+        `;
+        card.addEventListener("click", () => {
+          map.setView([spot.lat, spot.lng], 18);
+          marker.openPopup();
+        });
+        spotListEl.appendChild(card);
+      });
+
+      if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
+      }
+      map.invalidateSize();
+    }
+
+    // --- Chart.js 五類別雷達圖 ---
+    function initRadarChart() {
+      const ctx = document.getElementById("radarChart").getContext("2d");
+      radarChart = new Chart(ctx, {
+        type: "radar",
+        data: {
+          labels: CATEGORIES,
+          datasets: [
+            {
+              label: "碳排放量 (kg CO₂e)",
+              data: [0, 0, 0, 0, 0],
+              fill: true,
+              backgroundColor: "rgba(46, 125, 50, 0.22)",
+              borderColor: "#2e7d32",
+              pointBackgroundColor: "#1b5e20"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { r: { beginAtZero: true } }
+        }
+      });
+    }
+
+    function updateRadarChart(details = []) {
+      const categoryTotals = { "肉類": 0, "主食": 0, "蔬果": 0, "乳製品": 0, "豆蛋類": 0 };
+      details.forEach((d) => {
+        if (Object.prototype.hasOwnProperty.call(categoryTotals, d.category)) {
+          categoryTotals[d.category] = Number((categoryTotals[d.category] + Number(d.co2e || 0)).toFixed(3));
+        }
+      });
+      radarChart.data.datasets[0].data = CATEGORIES.map((c) => categoryTotals[c]);
+      radarChart.update();
+    }
+
+    // --- 載入食材與分類篩選 ---
+    async function loadFoods() {
+      const res = await fetch("/api/foods");
+      const data = await res.json();
+      foodsData = data.foods || [];
+
+      const listEl = document.getElementById("foodList");
+      listEl.innerHTML = "";
+
+      foodsData.forEach((food) => {
+        const row = document.createElement("div");
+        row.className = "food-row";
+        row.dataset.category = food.category;
+        row.innerHTML = `
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; min-width:0;">
+            <input type="checkbox" class="food-check" data-id="${food.id}" style="width:auto; min-height:auto;" />
+            <span style="word-break:break-word;"><strong>${food.name}</strong> <small style="color:var(--muted);">(${food.category} · ${food.co2e_per_100g}/100g)</small></span>
+          </label>
+          <input type="number" class="food-grams" data-id="${food.id}" min="0" step="10" value="100" aria-label="${food.name}克數" />
+          <span style="font-size:0.85rem; color:var(--muted);">g</span>
+        `;
+        listEl.appendChild(row);
+      });
+    }
+
+    function filterFoodRows(category) {
+      document.querySelectorAll(".btn-cat").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.cat === category);
+      });
+      document.querySelectorAll(".food-row").forEach((row) => {
+        const match = category === "全部" || row.dataset.category === category;
+        row.classList.toggle("hidden", !match);
+      });
+    }
+
+    // --- 計算碳排並儲存三餐日期時間紀錄 ---
+    async function calculateAndSaveMeal() {
+      const items = [];
+      document.querySelectorAll(".food-check:checked").forEach((chk) => {
+        const id = chk.dataset.id;
+        const gramsInput = document.querySelector(`.food-grams[data-id="${id}"]`);
+        const grams = parseFloat(gramsInput ? gramsInput.value : "0") || 0;
+        if (grams > 0) {
+          items.push({ id, grams });
+        }
+      });
+
+      if (items.length === 0) {
+        document.getElementById("suggestionList").innerHTML = "<li>請至少勾選一項食材並確認克數大於 0。</li>";
+        return;
+      }
+
+      const res = await fetch("/api/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items })
+      });
+      const result = await res.json();
+
+      document.getElementById("totalCo2e").textContent = Number(result.total_co2e || 0).toFixed(3);
+
+      const sugEl = document.getElementById("suggestionList");
+      sugEl.innerHTML = "";
+      if (result.suggestions && result.suggestions.length > 0) {
+        result.suggestions.forEach((s) => {
+          const li = document.createElement("li");
+          li.textContent = s;
+          sugEl.appendChild(li);
+        });
+      } else {
+        const li = document.createElement("li");
+        li.textContent = "本餐低碳搭配表現很棒，繼續保持！";
+        sugEl.appendChild(li);
+      }
+
+      updateRadarChart(result.details || []);
+
+      const mealType = document.getElementById("mealType").value;
+      const dtInput = document.getElementById("mealDateTime").value;
+      const nowSec = String(new Date().getSeconds()).padStart(2, "0");
+      const formattedDateTime = `${formatDisplayDateTime(dtInput)}:${nowSec}`;
+
+      state.mealLogs.unshift({
+        datetime: formattedDateTime,
+        mealType,
+        details: result.details || [],
+        total_co2e: result.total_co2e || 0
+      });
+
+      addEcoPoints(10, false);
+      renderMealLogs();
+      document.getElementById("mealDateTime").value = getCurrentLocalDateTimeInput();
+    }
+
+    function resetFoods() {
+      document.querySelectorAll(".food-check").forEach((chk) => {
+        chk.checked = false;
+      });
+      document.getElementById("totalCo2e").textContent = "0.000";
+      document.getElementById("suggestionList").innerHTML = "<li>已清空勾選，可重新選擇食材。</li>";
+      updateRadarChart([]);
+    }
+
+    // --- 事件綁定與啟動 ---
+    document.addEventListener("DOMContentLoaded", async () => {
+      loadState();
+      document.getElementById("mealDateTime").value = getCurrentLocalDateTimeInput();
+
+      initMap();
+      initRadarChart();
+      updateSproutUI();
+      renderMealLogs();
+
+      document.getElementById("btnNextTip").addEventListener("click", () => {
+        const nextIdx = currentTipIndex === null ? 0 : currentTipIndex + 1;
+        loadDailyTip(nextIdx);
+      });
+
+      document.getElementById("btnCenterCampus").addEventListener("click", () => {
+        map.setView(CAMPUS_CENTER, 15);
+      });
+
+      document.querySelectorAll(".btn-filter[data-type]").forEach((btn) => {
+        btn.addEventListener("click", () => fetchAndRenderSpots(btn.dataset.type));
+      });
+
+      document.querySelectorAll(".btn-cat").forEach((btn) => {
+        btn.addEventListener("click", () => filterFoodRows(btn.dataset.cat));
+      });
+
+      document.getElementById("btnCalc").addEventListener("click", calculateAndSaveMeal);
+      document.getElementById("btnReset").addEventListener("click", resetFoods);
+      document.getElementById("btnRescue").addEventListener("click", () => addEcoPoints(25, true));
+      document.getElementById("btnClearLogs").addEventListener("click", () => {
+        state.mealLogs = [];
+        saveState();
+        renderMealLogs();
+      });
+
+      await Promise.all([
+        loadDailyTip(),
+        loadFoods(),
+        fetchAndRenderSpots(state.selectedType || "全部")
+      ]);
+    });
+  </script>
+</body>
+</html>

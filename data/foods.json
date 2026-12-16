@@ -1,0 +1,22 @@
+[
+  { "id": "beef", "name": "牛肉", "category": "肉類", "co2e_per_100g": 2.70, "alt": "豆腐、毛豆或雞胸肉" },
+  { "id": "lamb", "name": "羊肉", "category": "肉類", "co2e_per_100g": 2.40, "alt": "雞肉或植物性蛋白" },
+  { "id": "pork", "name": "豬肉", "category": "肉類", "co2e_per_100g": 0.76, "alt": "雞胸肉或豆干" },
+  { "id": "chicken", "name": "雞肉", "category": "肉類", "co2e_per_100g": 0.69, "alt": "板豆腐或毛豆" },
+  { "id": "fish", "name": "魚肉（鯖魚／吳郭魚）", "category": "肉類", "co2e_per_100g": 0.51, "alt": "在地養殖魚類或豆製品" },
+
+  { "id": "rice", "name": "白米飯", "category": "主食", "co2e_per_100g": 0.27, "alt": "地瓜、馬鈴薯或燕麥" },
+  { "id": "noodles", "name": "麵條／義大利麵", "category": "主食", "co2e_per_100g": 0.16, "alt": "全麥麵條或冬粉" },
+  { "id": "bread", "name": "吐司／麵包", "category": "主食", "co2e_per_100g": 0.14, "alt": "全穀雜糧饅頭" },
+  { "id": "sweet_potato", "name": "地瓜／馬鈴薯", "category": "主食", "co2e_per_100g": 0.05, "alt": "當季根莖類主食" },
+
+  { "id": "leafy_veg", "name": "葉菜類（高麗菜／青江菜）", "category": "蔬果", "co2e_per_100g": 0.05, "alt": "當季在地葉菜" },
+  { "id": "tomato", "name": "番茄／瓜果類", "category": "蔬果", "co2e_per_100g": 0.14, "alt": "露天當季蔬果" },
+  { "id": "banana", "name": "香蕉／芭樂", "category": "蔬果", "co2e_per_100g": 0.08, "alt": "台灣在地盛產水果" },
+
+  { "id": "cheese", "name": "起司／乳酪", "category": "乳製品", "co2e_per_100g": 1.35, "alt": "無糖豆漿或堅果醬" },
+  { "id": "milk", "name": "鮮乳／優格", "category": "乳製品", "co2e_per_100g": 0.32, "alt": "無糖豆漿或燕麥奶" },
+
+  { "id": "egg", "name": "雞蛋", "category": "豆蛋類", "co2e_per_100g": 0.45, "alt": "板豆腐或豆漿" },
+  { "id": "tofu", "name": "板豆腐／豆干", "category": "豆蛋類", "co2e_per_100g": 0.20, "alt": "國產非基改黃豆製品" }
+]
